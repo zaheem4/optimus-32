@@ -2,7 +2,7 @@
 :root{
   --bg:#0b0c0e; --panel:#141518; --panel2:#1a1b1f; --line:#24262b;
   --text:#eef0f2; --muted:#8a8f98; --accent:#5b8cff; --accent-text:#ffffff;
-  --danger:#ff6b6b; --radius:12px; height:100%;
+  --danger:#ff6b6b; --radius:12px; height:100%; --app-height:100dvh;
   --font-ui:"Inter",-apple-system,BlinkMacSystemFont,"Segoe UI",Roboto,sans-serif;
   --font-mono:"JetBrains Mono",ui-monospace,SFMono-Regular,Menlo,Consolas,monospace;
 }
@@ -14,6 +14,8 @@
 html,body{margin:0;height:100%;min-height:100%;background:var(--bg);color:var(--text);font-family:var(--font-ui);font-size:15px;transition:background .15s,color .15s}
 body{overflow-x:hidden;overscroll-behavior-y:none}
 button,input,textarea,select{font:inherit;color:inherit}
+button{touch-action:manipulation}
+button:focus-visible,a:focus-visible,input:focus-visible,textarea:focus-visible,select:focus-visible{outline:2px solid var(--accent);outline-offset:2px}
 a{color:var(--accent)}
 ::selection{background:var(--accent);color:var(--accent-text)}
 
@@ -42,6 +44,7 @@ header{height:56px;flex:none;border-bottom:1px solid var(--line);display:flex;al
 .modelPill,.iconBtn{border:1px solid var(--line);background:var(--panel2);color:var(--text);border-radius:8px;padding:7px 11px;cursor:pointer}
 .iconBtn{width:34px;height:34px;padding:0;display:flex;align-items:center;justify-content:center}
 .modelPill{font-size:12px}
+.menuBtn{display:none}
 #view{padding:26px 24px 60px;max-width:980px;margin:0 auto;width:100%;flex:1}
 
 /* ---------- Home hero ---------- */
@@ -92,14 +95,18 @@ header{height:56px;flex:none;border-bottom:1px solid var(--line);display:flex;al
 .searchToggle{display:flex;align-items:center;gap:6px;font-size:12px;color:var(--muted);cursor:pointer;border:1px solid var(--line);border-radius:9px;padding:7px 12px;background:var(--panel)}
 .searchToggle.on{color:var(--accent);border-color:var(--accent);background:rgba(91,140,255,.12)}
 .messages{display:grid;gap:11px;max-height:62vh;overflow:auto;padding:4px 0}
+.loadEarlierMessages{justify-self:center;align-self:start;min-height:44px;padding:8px 14px;border:1px solid var(--line);border-radius:999px;background:var(--panel2);color:var(--text);cursor:pointer}
 .bubble{max-width:84%;padding:12px 14px;border:1px solid var(--line);border-radius:12px;white-space:pre-wrap;line-height:1.55;font-size:14px}
 .bubble.user{justify-self:end;background:var(--panel2);border-color:var(--panel2)}
 .bubble.assistant{justify-self:start;background:var(--panel)}
 .chatComposer{margin-top:12px}
 .attachRow{margin:10px 0 0;display:flex;align-items:center;gap:7px;flex-wrap:wrap}
 .attachRow input[type=file]{display:none}
-.attachBtn{border:1px solid var(--line);background:var(--panel);color:#c9ccd2;border-radius:9px;padding:7px 11px;cursor:pointer;font-size:12px}
-.fileChip{font-size:11px;color:#c9ccd2;border:1px solid var(--line);padding:5px 9px;border-radius:999px;background:var(--panel2);cursor:pointer}
+.attachBtn{border:1px solid var(--line);background:var(--panel);color:var(--text);border-radius:9px;padding:7px 11px;cursor:pointer;font-size:12px}
+.attachmentMenu{display:flex;flex-wrap:wrap;gap:6px;padding:6px;margin:0 0 6px;border:1px solid var(--line);border-radius:10px;background:var(--panel);box-shadow:0 6px 20px rgba(0,0,0,.2)}
+.attachmentMenu[hidden]{display:none}
+.attachmentMenu button{border:1px solid var(--line);border-radius:8px;background:var(--panel2);padding:8px 11px;min-height:44px;text-align:left;cursor:pointer}
+.fileChip{font-size:11px;color:var(--text);border:1px solid var(--line);padding:5px 9px;border-radius:999px;background:var(--panel2);cursor:pointer;white-space:nowrap}
 .micBtn{width:38px;height:38px;border-radius:9px;border:1px solid var(--line);background:var(--panel2);color:var(--text);cursor:pointer;margin-right:6px;flex:none}
 .chatTitleRow{display:flex;align-items:flex-start;justify-content:space-between;gap:10px}
 .iconBtn.small{width:30px;height:30px;font-size:13px;flex:none}
@@ -161,6 +168,7 @@ header{height:56px;flex:none;border-bottom:1px solid var(--line);display:flex;al
 @keyframes spin{to{transform:rotate(360deg)}}
 pre{white-space:pre-wrap;color:var(--text)}
 .fileLine{display:flex;justify-content:space-between;align-items:center;gap:14px}
+.fileLine>div:first-child{min-width:0;overflow-wrap:anywhere}
 .imageCard img{width:100%;max-height:640px;object-fit:contain;border-radius:10px;background:#000102;margin-bottom:10px}
 .imageCard{display:flex;flex-direction:column;align-items:flex-start}
 .imgGrid{display:grid;grid-template-columns:repeat(auto-fill,minmax(150px,1fr));gap:10px}
@@ -174,28 +182,107 @@ select.input{appearance:auto}
 .sources{margin-top:9px;padding-top:8px;border-top:1px solid var(--line);display:flex;flex-wrap:wrap;gap:7px;align-items:center}
 .sources small{color:var(--muted);width:100%;font-size:11px;margin-bottom:1px}
 .sources a{font-size:11px;color:var(--accent);border:1px solid var(--line);padding:4px 9px;border-radius:999px;text-decoration:none;background:var(--panel2)}
+.srOnly{position:absolute;width:1px;height:1px;padding:0;margin:-1px;overflow:hidden;clip:rect(0,0,0,0);white-space:nowrap;border:0}
+.historySearch{margin:-8px 0 14px}
+.historyOpen{display:flex;flex-direction:column;align-items:flex-start;gap:4px;min-width:0;flex:1;background:transparent;border:0;padding:0;text-align:left;cursor:pointer}
+.historyOpen b{max-width:100%;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;font-size:13px;font-weight:500}
+.historyOpen small{color:var(--muted);font-size:11px}
+.installHelp summary{cursor:pointer;font-weight:600;min-height:44px;display:flex;align-items:center}
+.installHelp p{font-size:13px;line-height:1.55;color:var(--muted)}
+.offlineScreen{max-width:460px;margin:12vh auto 0;text-align:center;padding:24px}
+.offlineScreen h2{margin:12px 0 8px;font-size:24px}
+.offlineScreen p{color:var(--muted);line-height:1.6;margin:0 auto 20px}
+.offlineMark{width:56px;height:56px;border-radius:18px;border:1px solid var(--line);background:var(--panel);display:grid;place-items:center;margin:auto;font-size:28px}
+.offlineScreen .action{min-height:44px}
 
-/* ---------- Mobile (Android + iPhone): bottom nav, safe areas ---------- */
-@media(max-width:800px){
-  .app{display:block}
-  .sidebar{position:fixed;left:0;right:0;bottom:0;top:auto;width:auto;height:auto;border-right:0;border-top:1px solid var(--line);flex-direction:row;align-items:center;padding:6px 8px calc(6px + env(safe-area-inset-bottom,0px))}
+/* ---------- Mobile navigation drawer ---------- */
+.drawerBackdrop,.mobileDrawer{display:none}
+
+/* ---------- Mobile-first chat and navigation ---------- */
+@media(max-width:1024px){
+  .app{display:block;height:var(--app-height);min-height:0}
+  .sidebar{display:none}
+  main{height:var(--app-height);min-height:0;overflow:hidden}
+  header{height:calc(54px + env(safe-area-inset-top,0px));padding:env(safe-area-inset-top,0px) 12px 0;justify-content:flex-end;gap:6px}
+  .menuBtn{display:flex;width:44px;height:44px;flex:none}
+  .modelPill{max-width:min(42vw,210px);overflow:hidden;text-overflow:ellipsis;white-space:nowrap;min-height:44px}
+  .desktopSettings{display:none}
+  #view{padding:16px 14px calc(18px + env(safe-area-inset-bottom,0px));overflow-y:auto;overscroll-behavior:contain;min-height:0}
   .logo,.newChat,.sideProfile{display:none}
-  .sidebar nav{display:flex;width:100%;justify-content:space-around;overflow-x:auto}
-  .nav{margin:0;padding:9px 10px;justify-content:center;flex-direction:column;gap:2px;font-size:17px;width:auto}
-  .nav span{display:none}
-  header{height:calc(54px + env(safe-area-inset-top,0px));padding:env(safe-area-inset-top,0px) 16px 0}
   .mobileBrand{display:flex}
-  #view{padding:18px 16px calc(96px + env(safe-area-inset-bottom,0px))}
-  .hero{margin:20px auto 0}
-  .grid{grid-template-columns:1fr 1fr}
+  .drawerBackdrop{display:block;position:fixed;inset:0;background:rgba(0,0,0,.58);z-index:10;opacity:0;transition:opacity .18s ease}
+  .drawerBackdrop[hidden]{display:none}
+  .drawerBackdrop.open{opacity:1}
+  .mobileDrawer{display:flex;position:fixed;inset:0 auto 0 0;width:min( min(88vw,340px), calc(100vw - 48px));height:var(--app-height);padding:calc(10px + env(safe-area-inset-top,0px)) 14px calc(14px + env(safe-area-inset-bottom,0px));background:var(--panel);border-right:1px solid var(--line);z-index:11;flex-direction:column;transform:translateX(-105%);transition:transform .2s ease;box-shadow:0 12px 45px rgba(0,0,0,.25);overflow-y:auto;overscroll-behavior:contain}
+  .mobileDrawer.open{transform:translateX(0)}
+  .mobileDrawer[hidden]{display:none}
+  .drawerHead{display:flex;align-items:center;justify-content:space-between;margin-bottom:16px}
+  .drawerHead .logo{display:flex;margin:0 0 0 4px}
+  .mobileDrawer .newChat{display:flex;min-height:48px;align-items:center;justify-content:flex-start;padding:12px 14px;margin-bottom:10px}
+  .mobileDrawer nav{display:grid;gap:3px}
+  .drawerNav{display:flex;align-items:center;gap:14px;min-height:48px;padding:11px 13px;border:0;border-radius:10px;background:transparent;color:var(--text);text-align:left;cursor:pointer}
+  .drawerNav:hover,.drawerNav:focus-visible{background:var(--panel2)}
+  .drawerNav span{font-size:14px}
+  .drawerFoot{margin-top:auto;padding:16px 8px 4px;color:var(--muted);font-size:12px}
+  .hero{margin:18px auto 0}
+  .grid{grid-template-columns:repeat(2,minmax(0,1fr))}
   .card.feature{min-height:104px}
   .chips{gap:6px}
-  .chip{font-size:12px;padding:7px 11px}
-  .bubble{max-width:90%}
+  .chip{font-size:12px;padding:9px 11px;min-height:44px}
+  .bubble{max-width:92%;overflow-wrap:anywhere}
   .sectionHead{margin-top:28px}
+  .chatWrap{width:100%;max-width:none;height:100%;margin:0;display:flex;flex-direction:column;min-height:0}
+  #view:has(.chatWrap){display:flex;overflow:hidden;padding:10px 12px calc(8px + env(safe-area-inset-bottom,0px))}
+  .chatWrap .chatTitleRow{flex:none;margin:0 0 8px}
+  .chatTitleRow p{display:none}
+  .modeBar{flex:none;flex-wrap:nowrap;overflow-x:auto;overscroll-behavior-x:contain;margin:0 -1px 8px;padding:1px 1px 6px}
+  .modeBar .chip,.searchToggle{white-space:nowrap;min-height:42px}
+  .modeBar .spacer{display:none}
+  .messages{display:flex;flex:1 1 0;flex-direction:column;gap:10px;min-height:0;max-height:none;overflow-y:auto;overscroll-behavior:contain;scroll-behavior:smooth;padding:5px 1px 12px;scroll-padding-bottom:12px}
+  .loadEarlierMessages{align-self:center;flex:none}
+  .bubble{max-width:min(94%, 720px);flex:none}
+  .msgActions{opacity:1;gap:8px;margin-top:8px}
+  .msgActionBtn{min-width:44px;min-height:40px;padding:7px 11px}
+  .attachRow{flex:none;margin:5px 0 6px;gap:6px;min-height:38px;overflow-x:auto;flex-wrap:nowrap}
+  .attachBtn{min-height:44px;white-space:nowrap}
+  .fileChip{white-space:nowrap;min-height:40px}
+  #attached{display:flex;gap:5px}
+  #picker{flex:none;max-height:25vh;overflow-y:auto}
+  .chatComposer{flex:none;margin:0;position:relative;padding:5px;border-radius:14px}
+  .chatComposer textarea{min-width:0;max-height:min(28vh,180px);min-height:44px;padding:11px 8px}
+  .chatComposer .micBtn,.chatComposer .sendBtn{width:44px;height:44px}
+  .scrollDownBtn{flex:none;margin:0 auto 6px;min-height:40px}
+  .codeBlock{max-width:100%;overflow-x:auto;white-space:pre;overscroll-behavior-x:contain}
+  .tableWrap{max-width:100%}
+  .bubble table{min-width:420px}
+  .input,.textarea{max-width:100%}
+  .formRow{flex-wrap:wrap}
+  .list>.card input[type=file]{display:block;width:100%;max-width:100%;margin-bottom:8px}
+  .fileLine{align-items:flex-start;flex-wrap:wrap}
+  .fileLine>div:first-child{flex:1 1 100%}
+  .fileLine>div:last-child{display:flex;flex-wrap:wrap;gap:6px}
 }
 @media(max-width:430px){
+  #view{padding-left:12px;padding-right:12px}
+  .grid{grid-template-columns:repeat(2,minmax(0,1fr));gap:8px}
+  .card.feature{padding:12px;min-height:112px}
+  .card h3{font-size:13px}
+  .hero h1{font-size:clamp(27px,8vw,36px)}
+  .sectionTitle h2{font-size:18px}
+  .chatTitleRow .iconBtn{width:44px;height:44px}
+}
+@media(max-width:359px){
+  header{padding-right:8px;padding-left:8px;gap:4px}
+  .mobileBrand{font-size:11px;gap:5px}
+  .mobileBrand .logoMark{width:20px;height:20px}
+  .modelPill{max-width:35vw;padding:6px 8px}
+  .hero p{font-size:13px}
   .grid{grid-template-columns:1fr}
+  .chatComposer .micBtn{display:none}
+  .modeBar .chip{padding:8px;min-height:40px}
+}
+@media(prefers-reduced-motion:reduce){
+  *,*::before,*::after{scroll-behavior:auto!important;animation-duration:.01ms!important;animation-iteration-count:1!important;transition-duration:.01ms!important}
 }
 
 /* Touch devices (Android + iPhone) get larger tap targets and no iOS auto-zoom;
@@ -203,7 +290,10 @@ select.input{appearance:auto}
 @media(pointer:coarse){
   .nav{padding:11px 13px;min-height:42px}
   .sendBtn,.micBtn{width:46px;height:46px}
-  .iconBtn{width:40px;height:40px}
+  .iconBtn{width:44px;height:44px}
   .action,.chip{padding:11px 15px;min-height:38px}
   .input,.textarea,.composer textarea,.chatComposer textarea{font-size:16px}
+  .drawerNav{min-height:50px}
+  .action,.chip,.searchToggle,.attachBtn,.fileChip,.msgActionBtn,.scrollDownBtn,.attachmentMenu button{min-height:44px}
+  .sources a,.copyBtn{display:inline-flex;align-items:center;min-height:44px}
 }

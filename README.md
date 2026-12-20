@@ -16,6 +16,21 @@ actually gives you for free. Everything runs in the visitor's own browser.
 Netlify: drag this folder onto app.netlify.com/drop, or connect the repo
 with an empty build command and `/` as the publish directory.
 
+## Mobile app and offline shell
+
+OPTIMUS is a responsive web app and installable PWA. Serve it over HTTPS (or
+localhost for development); the included manifest, icons, and service worker
+provide standalone app mode on supported browsers. On Android, open the site
+in Chrome or Samsung Internet and select **Install app** or **Add to Home
+screen** from the browser menu. On iPhone or iPad, open the site in Safari,
+tap **Share**, then **Add to Home Screen**. Desktop browsers that support
+installation expose an install control in the address bar or browser menu.
+
+The service worker caches only the static application shell. It does not cache
+API requests, API responses, credentials, or conversation data. Saved chats
+remain in the browser's IndexedDB as before. The interface remains available
+offline, but AI generation requires an internet connection.
+
 ## What changed in this pass
 - **Fixed the 503 error.** A transient "having trouble right now" from a provider is now retried automatically once before it ever reaches you as an error.
 - **Old or new model, same code path.** Gemini-model-specific parameters (like thinking mode) are sent only when the model looks like it supports them, and if a model still rejects it, OPTIMUS automatically retries once without it — so a brand-new model or an older one you type in by hand both just work, instead of the app assuming one fixed API shape forever.
@@ -26,8 +41,10 @@ with an empty build command and `/` as the publish directory.
 - Auto-resizing message box, a "↓ New content" button if you've scrolled up while a reply is still streaming, and full markdown rendering (headings, ordered/unordered lists, blockquotes, tables, bold/italic) instead of the previous flat line-by-line text.
 - **Icons added throughout** — every button in Settings, Files, Memory, Projects, Images, and the chat mode/search bar now has one, not just the sidebar.
 - **Light/dark theme toggle** (header, top right), proper typography (Inter for UI text, JetBrains Mono for code), and every color in the interface was checked against both themes — a few were hardcoded for dark mode only and went invisible in light mode (e.g. a literal white-on-white link); all of those are fixed now.
+- **Responsive mobile app shell** — touch-friendly slide-out navigation, searchable chat history, full-height chat with an anchored composer, safe-area spacing, a viewport-resize-aware keyboard layout, horizontally scrollable code, reduced-motion support, and batched rendering for older conversation messages.
+- **Installable PWA** — added app metadata and icons, standalone display configuration, an offline application shell, and Android/iOS/Desktop installation guidance. Private conversations and all API traffic are excluded from service-worker caching.
 - **Image generation has its own provider and key**, completely separate from the Chat provider. Go to Images → pick Google Gemini or OpenRouter, paste a key just for that. You can chat on Groq and generate images on Gemini at the same time without them conflicting.
-- Every reachable code path was run through an automated test (DOM rendering, every button, every provider switch, every delete/edit flow, simulated network failures, a realistic mid-stream Stop-button abort) with zero errors remaining, then re-verified visually in a real headless Chrome browser at desktop/iPhone/Android sizes in both themes. Details in Testing below.
+- Responsive browser checks and the remaining physical-device test limitations are documented in Testing below.
 
 ## Choose your AI provider
 Settings now has a provider dropdown:
@@ -64,10 +81,9 @@ Use Settings → Export to back up your data as a `.json` file, and Import to
 restore it (or move it to another browser/device).
 
 ## Testing
-Before shipping this build it was run through:
-1. A headless DOM test (jsdom) that renders every page, switches every provider, toggles the theme, adds/edits/deletes every data type (chats, memory, projects, files, images), and runs every AI-call path — including a **simulated live token stream** for both the Gemini and OpenAI-compatible (Groq/OpenRouter) response shapes, a **realistic mid-stream Stop-button abort** (the mock stream honors the same AbortSignal timing a real browser fetch does, so this actually proves the Stop button interrupts generation rather than assuming it), and a simulated failing network to confirm errors are caught and shown as a friendly message with a Retry button, never a crash. It also feeds the renderer the exact `\r\n` and cut-off-code-fence cases that broke a previous version, plus tables/lists/blockquotes/headings.
-2. A real headless Chrome pass (puppeteer) rendering the live app at desktop (1440px), iPhone (390px), and Android (412px) widths, in both dark and light theme, including a live mid-stream screenshot — checking for any browser console or JS errors. Result: zero console errors, zero page errors, on all of them. This pass is also what caught the light-theme color bugs (hardcoded colors meant only for dark mode) before they shipped.
-Neither test can call the real Gemini/Groq/OpenRouter APIs from this environment, so a genuinely invalid key or a provider outage can still surface an error — but it'll be the friendly, specific message built for that case, with automatic retry already attempted, not a broken screen.
+For this responsive update, a browser pass checked all major app views at 320px and 390px in both themes, tablet widths through 1024px, and desktop/ultra-wide widths through 2560px. It exercised the mobile drawer and browser-back behavior, the attachment picker and file upload, model switching, long responses/code blocks, reduced-height chat layout, and offline shell navigation. The service-worker cache was also inspected to confirm it contains only static app assets.
+
+Physical Android, Samsung Internet, WebView, iPhone/iPad Safari, and installed-PWA testing was not available in this environment. Browser viewport and keyboard-height simulations are not a substitute for those device checks; run them on target hardware before making a device-certification claim. Real provider API calls were not made.
 
 ## Limits of a backend-free app
 - No shared/multi-device sync — it's per-browser.

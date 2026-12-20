@@ -29,6 +29,8 @@ const state = {
 state.apiKey = localStorage.getItem(keyStoreKey(state.provider)) || "";
 state.model = localStorage.getItem(modelStoreKey(state.provider)) || PROVIDERS[state.provider].defaultModel;
 document.documentElement.setAttribute("data-theme", state.theme); // set immediately, before first paint, to avoid a flash of the wrong theme
+document.querySelector('meta[name="theme-color"]')?.setAttribute("content", state.theme === "light" ? "#f7f7f8" : "#050608");
+document.querySelector('meta[name="apple-mobile-web-app-status-bar-style"]')?.setAttribute("content", state.theme === "light" ? "default" : "black-translucent");
 function providerInfo() { return PROVIDERS[state.provider] || PROVIDERS.gemini; }
 let conversationId = null;
 let attached = []; // file ids chosen for the next message
@@ -368,7 +370,14 @@ function switchProvider(p) {
   state.apiKey = localStorage.getItem(keyStoreKey(p)) || "";
   state.model = localStorage.getItem(modelStoreKey(p)) || PROVIDERS[p].defaultModel;
   localStorage.setItem("optimus_provider", p);
+  updateModelPill();
   settings();
+}
+function updateModelPill() {
+  const pill = document.getElementById("modelPill");
+  if (!pill) return;
+  pill.textContent = "● " + state.model;
+  pill.setAttribute("aria-label", "Choose AI model, currently " + state.model);
 }
 function saveSettings() {
   state.apiKey = document.getElementById("apiKey").value.trim();
@@ -378,11 +387,15 @@ function saveSettings() {
   localStorage.setItem(modelStoreKey(state.provider), state.model);
   localStorage.setItem("optimus_provider", state.provider);
   localStorage.setItem("optimus_user_name", state.name);
-  document.getElementById("modelPill").textContent = "● " + state.model;
+  updateModelPill();
   applyProfile(); notify("Settings saved");
 }
 function clearKey() { state.apiKey = ""; localStorage.removeItem(keyStoreKey(state.provider)); const el = document.getElementById("apiKey"); if (el) el.value = ""; notify("API key cleared"); }
-function needKey() { if (!state.apiKey) { page("settings"); notify(`Add a ${providerInfo().label} API key first`); return false; } return true; }
+function needKey() {
+  if (!navigator.onLine) { page("offline"); return false; }
+  if (!state.apiKey) { page("settings"); notify(`Add a ${providerInfo().label} API key first`); return false; }
+  return true;
+}
 async function testConnection() {
   const key = document.getElementById("apiKey").value.trim() || state.apiKey;
   const model = document.getElementById("model").value.trim() || providerInfo().defaultModel;
@@ -395,12 +408,59 @@ async function testConnection() {
   } catch (e) { out.textContent = "❌ " + e.message; }
 }
 function setNav(p) { document.querySelectorAll(".nav").forEach(x => x.classList.toggle("active", x.dataset.page === p)); }
+let currentPage = "home", previousPage = "home", returnFocus = null, drawerHistoryEntry = false;
+function toggleDrawer() {
+  const drawer = document.getElementById("mobileDrawer");
+  if (drawer.classList.contains("open")) closeDrawer();
+  else openDrawer();
+}
+function openDrawer() {
+  const drawer = document.getElementById("mobileDrawer"), backdrop = document.getElementById("drawerBackdrop");
+  returnFocus = document.activeElement;
+  history.pushState({ optimusDrawer: true }, "", location.href);
+  drawerHistoryEntry = true;
+  drawer.hidden = false;
+  drawer.inert = false;
+  drawer.setAttribute("aria-hidden", "false");
+  backdrop.hidden = false;
+  document.body.style.overflow = "hidden";
+  requestAnimationFrame(() => { drawer.classList.add("open"); backdrop.classList.add("open"); });
+  drawer.querySelector("button")?.focus();
+  document.getElementById("menuToggle")?.setAttribute("aria-expanded", "true");
+}
+function closeDrawer(fromHistory = false) {
+  const drawer = document.getElementById("mobileDrawer"), backdrop = document.getElementById("drawerBackdrop");
+  if (!drawer.classList.contains("open")) return;
+  drawer.classList.remove("open");
+  backdrop.classList.remove("open");
+  drawer.hidden = true;
+  drawer.inert = true;
+  drawer.setAttribute("aria-hidden", "true");
+  backdrop.hidden = true;
+  document.body.style.overflow = "";
+  document.getElementById("menuToggle")?.setAttribute("aria-expanded", "false");
+  if (drawerHistoryEntry) {
+    drawerHistoryEntry = false;
+    if (!fromHistory) history.back();
+  }
+  if (returnFocus?.isConnected) returnFocus.focus();
+}
+function searchChats() {
+  page("history");
+  requestAnimationFrame(() => document.getElementById("historySearch")?.focus());
+}
+function offlinePage() {
+  view.innerHTML = `<section class="offlineScreen" role="status"><div class="offlineMark" aria-hidden="true">⌁</div><h2>You're offline</h2><p>The app shell is available, but an internet connection is required to generate AI responses. Your conversations remain stored on this device.</p><button class="action" type="button" onclick="page(previousPage === 'offline' ? 'home' : previousPage)">Return to Optimus</button></section>`;
+}
 // Every page render is guarded: a bug in one screen shows a recoverable error
 // card instead of leaving the whole app blank or frozen.
 function page(p) {
+  closeDrawer();
+  if (p !== "offline") previousPage = p;
+  currentPage = p;
   setNav(p);
   try {
-    const fn = ({ home, chat, projects, files, memory, agents, settings, research, createImage, history: historyPage })[p] || home;
+    const fn = ({ home, chat, projects, files, memory, agents, settings, research, createImage, history: historyPage, offline: offlinePage })[p] || home;
     const result = fn();
     if (result?.catch) result.catch(err => showPageError(p, err));
   } catch (err) { showPageError(p, err); }
@@ -409,7 +469,7 @@ function showPageError(p, err) {
   console.error("OPTIMUS page error:", p, err);
   view.innerHTML = `<div class="sectionTitle"><h2>Something went wrong</h2><p>This screen hit an unexpected error. Your chats, files and memory are untouched.</p></div><div class="card danger">${esc(err?.message || String(err))}</div><button class="action" style="margin-top:12px" onclick="page('${p}')">Try again</button> <button class="action" style="margin-top:12px" onclick="page('home')">Go home</button>`;
 }
-function newChat() { conversationId = null; attached = []; chat(); }
+function newChat() { closeDrawer(); conversationId = null; attached = []; visibleMessageCount = 60; page("chat"); document.getElementById("chatInput")?.focus(); }
 function card(i, t, d, p) { return `<button class="card feature" onclick="page('${p}')"><div class="icon">${i}</div><h3>${t}</h3><p>${d}</p><span class="arrow">→</span></button>`; }
 function applyProfile() {
   const n = state.name || "Guest";
@@ -428,7 +488,7 @@ function home() {
   view.innerHTML = `<section class="hero">
     <h1>${greeting()}</h1>
     <p>Ideas. Code. Create. — All in one place.</p>
-    <div class="composer"><textarea id="prompt" rows="1" placeholder="Ask Optimus anything..."></textarea><button class="sendBtn" onclick="sendHome()">↑</button></div>
+    <div class="composer"><textarea id="prompt" rows="1" aria-label="Message Optimus" placeholder="Ask Optimus anything..."></textarea><button class="sendBtn" type="button" aria-label="Send message" onclick="sendHome()">↑</button></div>
     <div class="chips">
       <button class="chip" onclick="setMode('code');newChat()">&lt;/&gt; Code</button>
       <button class="chip" onclick="page('research')">⌕ Research</button>
@@ -451,10 +511,25 @@ function home() {
   document.getElementById("recentList").innerHTML = sorted.length ? sorted.map(c => `<button class="recentItem" onclick="openConversation(${c.id})"><span class="bubbleIcon">◌</span><span class="meta"><b>${esc(c.title)}</b><small>${timeAgo(c.updated_at)}</small></span><span class="goArrow">→</span></button>`).join("") : `<div class="drop">No conversations yet — start one above.</div>`;
   if (!state.apiKey) document.getElementById("recentList").insertAdjacentHTML("beforebegin", `<div class="notice" style="max-width:1000px;margin:0 auto 14px">👋 To start, open <a href="#" onclick="page('settings');return false" style="color:var(--accent)">Settings</a> and paste a free API key — Google Gemini, Groq, or OpenRouter, your choice.</div>`);
 }
-function openConversation(id) { conversationId = id; attached = []; page("chat"); }
+function openConversation(id) { conversationId = id; attached = []; visibleMessageCount = 60; page("chat"); }
 function historyPage() {
   const sorted = [...DB.conversations].sort((a, b) => b.updated_at - a.updated_at);
-  view.innerHTML = `<div class="sectionTitle"><h2>All Chats</h2><p>Stored in this browser only.</p></div><div class="recentList">${sorted.length ? sorted.map(c => `<div class="recentItem" style="cursor:default"><span class="bubbleIcon">◌</span><span class="meta" style="cursor:pointer" onclick="openConversation(${c.id})"><b>${esc(c.title)}</b><small>${timeAgo(c.updated_at)}</small></span><button class="action danger" style="padding:6px 12px" onclick="deleteConversation(${c.id})">✕ Delete</button></div>`).join("") : `<div class="drop">No conversations yet.</div>`}</div>`;
+  view.innerHTML = `<div class="sectionTitle"><h2>Chat History</h2><p>Stored in this browser only.</p></div><label class="srOnly" for="historySearch">Search chat history</label><input class="input historySearch" id="historySearch" type="search" placeholder="Search conversations…" autocomplete="off"><div class="recentList" id="historyResults">${sorted.length ? sorted.map(c => `<div class="recentItem" style="cursor:default" data-search="${esc(c.title.toLowerCase())}"><span class="bubbleIcon" aria-hidden="true">◌</span><button class="meta historyOpen" type="button" onclick="openConversation(${c.id})"><b>${esc(c.title)}</b><small>${timeAgo(c.updated_at)}</small></button><button class="action danger" style="padding:6px 12px" aria-label="Delete ${esc(c.title)}" onclick="deleteConversation(${c.id})">✕ Delete</button></div>`).join("") : `<div class="drop">No conversations yet.</div>`}</div>`;
+  document.getElementById("historySearch").addEventListener("input", e => {
+    const query = e.target.value.trim().toLowerCase();
+    const rows = [...document.querySelectorAll("#historyResults .recentItem")];
+    rows.forEach(row => row.hidden = !row.dataset.search.includes(query));
+    const empty = document.getElementById("historyEmpty");
+    if (query && !rows.some(row => !row.hidden)) {
+      if (!empty) document.getElementById("historyResults").insertAdjacentHTML("beforeend", '<div class="drop" id="historyEmpty">No matching conversations.</div>');
+    } else empty?.remove();
+  });
+}
+function updateAppViewportHeight() {
+  const viewport = window.visualViewport;
+  const height = viewport ? viewport.height + viewport.offsetTop : window.innerHeight;
+  const value = `${height}px`, root = document.documentElement;
+  if (height && root.style.getPropertyValue("--app-height") !== value) root.style.setProperty("--app-height", value);
 }
 function deleteConversation(id) { DB.conversations = DB.conversations.filter(c => c.id !== id); if (conversationId === id) conversationId = null; persist(); historyPage(); }
 function sendHome() { const p = document.getElementById("prompt").value.trim(); if (!p) return; if (!needKey()) return; conversationId = null; chat(p, true); }
@@ -462,9 +537,9 @@ function sendHome() { const p = document.getElementById("prompt").value.trim(); 
 /* ---------- Chat ---------- */
 const ACCEPT = ".pdf,.docx,.txt,.md,.csv,.json,.py,.js,.ts,.jsx,.tsx,.html,.css,.java,.c,.cpp,.h,.hpp,.cs,.php,.go,.rs,.sql,.sh,.yaml,.yml,.xml,.png,.jpg,.jpeg,.webp,.gif";
 const MODE_ICON = { general: "◎", code: "⌥", write: "✎", analyze: "▥" };
-let generating = false, currentAbort = null;
+let generating = false, currentAbort = null, visibleMessageCount = 60;
 function attachedChips() {
-  return attached.map(id => { const f = DB.files.find(x => x.id === id); return f ? `<span class="fileChip" onclick="detach(${id})" title="Remove">${esc(f.name)} ✕</span>` : ""; }).join("");
+  return attached.map(id => { const f = DB.files.find(x => x.id === id); return f ? `<button type="button" class="fileChip" onclick="detach(${id})" aria-label="Remove ${esc(f.name)}" title="Remove">${esc(f.name)} ✕</button>` : ""; }).join("");
 }
 function autoResize(el) { el.style.height = "auto"; el.style.height = Math.min(el.scrollHeight, 180) + "px"; }
 function chat(prefill = "", autosend = false) {
@@ -475,11 +550,12 @@ function chat(prefill = "", autosend = false) {
     <span class="spacer"></span>
     <button class="searchToggle ${state.search ? "on" : ""}" onclick="toggleSearch()">⌕ Live search ${state.search ? "on" : "off"}</button>
   </div>
-  <div id="messages" class="messages"></div>
+  <div id="messages" class="messages" role="log" aria-label="Conversation messages" aria-relevant="additions"></div>
   <button id="scrollDown" class="scrollDownBtn" style="display:none" onclick="scrollMessagesToBottom(true)">↓ New content</button>
-  <div class="attachRow"><input type="file" id="chatFile" multiple accept="${ACCEPT}" onchange="attachFromChat()"><label for="chatFile" class="attachBtn">+ Attach files</label>${DB.files.length ? `<button class="attachBtn" onclick="pickStored()">⊞ From Files</button>` : ""}<span id="attached">${attachedChips()}</span></div>
+  <div class="attachRow"><input type="file" id="photoCaptureFile" accept="image/*" capture="environment" aria-label="Take a photo" onchange="attachFromChat('photoCaptureFile')"><input type="file" id="photoLibraryFile" accept="image/*" multiple aria-label="Choose photos" onchange="attachFromChat('photoLibraryFile')"><input type="file" id="chatFile" multiple accept="${ACCEPT}" aria-label="Choose files" onchange="attachFromChat('chatFile')"><button class="attachBtn" id="attachMenuToggle" type="button" aria-haspopup="menu" aria-expanded="false" onclick="toggleAttachmentMenu()">＋ Attach</button>${DB.files.length ? `<button class="attachBtn" type="button" onclick="pickStored()">⊞ From Files</button>` : ""}<span id="attached">${attachedChips()}</span></div>
+  <div id="attachmentMenu" class="attachmentMenu" role="menu" aria-label="Add an attachment" hidden><button type="button" role="menuitem" onclick="document.getElementById('photoCaptureFile').click()">Take a photo</button><button type="button" role="menuitem" onclick="document.getElementById('photoLibraryFile').click()">Choose photos</button><button type="button" role="menuitem" onclick="document.getElementById('chatFile').click()">Choose files</button></div>
   <div id="picker"></div>
-  <div class="composer chatComposer"><button class="micBtn" id="micBtn" onclick="toggleRecording()" title="Voice input">🎤</button><textarea id="chatInput" rows="1" placeholder="Ask Optimus anything...">${esc(prefill)}</textarea><button class="sendBtn" id="sendBtn" onclick="sendChat()" title="Send">↑</button></div></div>`;
+  <div class="composer chatComposer"><button class="micBtn" id="micBtn" type="button" aria-label="Voice input" onclick="toggleRecording()" title="Voice input">🎤</button><textarea id="chatInput" rows="1" aria-label="Message Optimus" placeholder="Ask Optimus anything...">${esc(prefill)}</textarea><button class="sendBtn" id="sendBtn" type="button" aria-label="Send message" onclick="sendChat()" title="Send">↑</button></div></div>`;
   renderMessages();
   const ta = document.getElementById("chatInput");
   autoResize(ta);
@@ -501,6 +577,19 @@ function updateScrollDownVisibility() {
   const el = document.getElementById("messages"), btn = document.getElementById("scrollDown");
   if (!el || !btn) return;
   btn.style.display = isNearBottom(el) ? "none" : "block";
+}
+function toggleAttachmentMenu() {
+  const menu = document.getElementById("attachmentMenu"), toggle = document.getElementById("attachMenuToggle");
+  if (!menu || !toggle) return;
+  menu.hidden = !menu.hidden;
+  toggle.setAttribute("aria-expanded", String(!menu.hidden));
+  if (!menu.hidden) menu.querySelector('[role="menuitem"]')?.focus();
+}
+function closeAttachmentMenu() {
+  const menu = document.getElementById("attachmentMenu"), toggle = document.getElementById("attachMenuToggle");
+  if (!menu || menu.hidden) return;
+  menu.hidden = true;
+  toggle?.setAttribute("aria-expanded", "false");
 }
 function scrollMessagesToBottom(force) {
   const el = document.getElementById("messages"); if (!el) return;
@@ -531,8 +620,17 @@ function renderMessages() {
   const el = document.getElementById("messages"); if (!el) return;
   const convo = DB.conversations.find(c => c.id === conversationId);
   const msgs = convo?.messages || [];
-  el.innerHTML = msgs.map((m, i) => bubbleHtml(m, i, msgs.length)).join("");
+  const firstVisible = Math.max(0, msgs.length - visibleMessageCount);
+  const loadEarlier = firstVisible ? `<button class="loadEarlierMessages" type="button" onclick="loadEarlierMessages()">Load earlier messages</button>` : "";
+  el.innerHTML = loadEarlier + msgs.slice(firstVisible).map((m, i) => bubbleHtml(m, firstVisible + i, msgs.length)).join("");
   el.scrollTop = el.scrollHeight;
+}
+function loadEarlierMessages() {
+  const el = document.getElementById("messages");
+  if (!el) return;
+  visibleMessageCount += 50;
+  renderMessages();
+  el.scrollTop = 0;
 }
 function copyMessage(index) {
   const convo = DB.conversations.find(c => c.id === conversationId);
@@ -669,8 +767,9 @@ async function ingestFile(f) {
   DB.files.unshift(rec); persist();
   return rec;
 }
-async function attachFromChat() {
-  const input = document.getElementById("chatFile");
+async function attachFromChat(inputId = "chatFile") {
+  const input = document.getElementById(inputId);
+  if (!input) return;
   for (const f of input.files) {
     try { const rec = await ingestFile(f); attached.push(rec.id); notify("Attached " + rec.name + (!rec.isImage && !rec.text ? " (no text found — it may be a scanned PDF)" : "")); }
     catch (e) { notify(e.message); }
@@ -738,7 +837,7 @@ function delMem(id) { DB.memories = DB.memories.filter(x => x.id !== id); persis
 
 /* ---------- Files ---------- */
 function files() {
-  view.innerHTML = `<div class="sectionTitle"><h2>Files</h2><p>PDF, Word (.docx), text, code and images. Text is read in your browser — nothing is uploaded to a server. Attach them in Chat. You can edit extracted text before it's used.</p></div><div class="list"><div class="card"><input type="file" id="file" multiple accept="${ACCEPT}"><button class="action" onclick="uploadFiles()">+ Add</button><p>Up to 20 MB per file (images up to 6 MB).</p></div>${DB.files.length ? DB.files.map(x => `<div class="card"><div class="fileLine"><div><b>${esc(x.name)}</b><p>${esc(x.mime)} · ${Math.round(x.size / 1024)} KB · ${x.isImage ? "image" : x.text ? x.text.length + " characters read" : "no text found"}</p></div><div>${x.text ? `<button class="action" onclick="toggleEdit(${x.id})">✎ View / Edit</button> ` : ""}<button class="action danger" onclick="delFile(${x.id})">✕ Delete</button></div></div><div id="edit-${x.id}" style="display:none;margin-top:10px"><textarea class="textarea" id="ta-${x.id}" style="min-height:180px">${esc(x.text)}</textarea><button class="action" onclick="saveEdit(${x.id})">✓ Save edits</button></div></div>`).join("") : `<div class="drop">No files yet.</div>`}</div>`;
+  view.innerHTML = `<div class="sectionTitle"><h2>Files</h2><p>PDF, Word (.docx), text, code and images. Text is read in your browser — nothing is uploaded to a server. Attach them in Chat. You can edit extracted text before it's used.</p></div><div class="list"><div class="card"><input type="file" id="file" aria-label="Choose files to add" multiple accept="${ACCEPT}"><button class="action" type="button" onclick="uploadFiles()">+ Add</button><p>Up to 20 MB per file (images up to 6 MB).</p></div>${DB.files.length ? DB.files.map(x => `<div class="card"><div class="fileLine"><div><b>${esc(x.name)}</b><p>${esc(x.mime)} · ${Math.round(x.size / 1024)} KB · ${x.isImage ? "image" : x.text ? x.text.length + " characters read" : "no text found"}</p></div><div>${x.text ? `<button class="action" type="button" onclick="toggleEdit(${x.id})">✎ View / Edit</button> ` : ""}<button class="action danger" type="button" onclick="delFile(${x.id})">✕ Delete</button></div></div><div id="edit-${x.id}" style="display:none;margin-top:10px"><textarea class="textarea" id="ta-${x.id}" style="min-height:180px">${esc(x.text)}</textarea><button class="action" type="button" onclick="saveEdit(${x.id})">✓ Save edits</button></div></div>`).join("") : `<div class="drop">No files yet.</div>`}</div>`;
 }
 async function uploadFiles() {
   const input = document.getElementById("file"); if (!input.files.length) return;
@@ -819,7 +918,7 @@ function createImage() {
   </div>
   <div class="card"><textarea class="textarea" id="ip" placeholder="Describe the image you want..."></textarea>${refs.length ? `<label class="label">Reference image (optional)</label><select class="input" id="iref"><option value="">None</option>${refs.map(f => `<option value="${f.id}">${esc(f.name)}</option>`).join("")}</select>` : ""}<button class="action" style="margin-top:12px" onclick="generateImage()">▤ Generate</button></div>
   <div id="imageResult"></div>
-  ${DB.images.length ? `<div class="sectionHead" style="margin:20px 0 4px"><h2>Your images</h2></div><div class="imgGrid">${DB.images.map(x => `<div class="card" style="padding:8px;min-height:auto"><img src="${x.dataUrl}" alt="${esc(x.prompt)}"><small class="muted">${esc(x.prompt.slice(0, 50))}</small><br><a class="danger" href="#" onclick="delImage(${x.id});return false">✕ Delete</a> · <a href="${x.dataUrl}" download="optimus-${x.id}.png" style="color:var(--accent)">⇩ Save</a></div>`).join("")}</div>` : ""}
+  ${DB.images.length ? `<div class="sectionHead" style="margin:20px 0 4px"><h2>Your images</h2></div><div class="imgGrid">${DB.images.map(x => `<div class="card" style="padding:8px;min-height:auto"><img src="${x.dataUrl}" alt="${esc(x.prompt)}" loading="lazy" decoding="async"><small class="muted">${esc(x.prompt.slice(0, 50))}</small><br><a class="danger" href="#" onclick="delImage(${x.id});return false">✕ Delete</a> · <a href="${x.dataUrl}" download="optimus-${x.id}.png" style="color:var(--accent)">⇩ Save</a></div>`).join("")}</div>` : ""}
   </div>`;
 }
 async function generateImage() {
@@ -867,6 +966,7 @@ function settings() {
   <p id="testResult" class="muted" style="font-size:12px;min-height:16px"></p>
   <p class="muted" style="font-size:12px">${info.keyHint} — <a style="color:var(--accent)" href="${info.keyUrl}" target="_blank" rel="noopener">${info.keyUrl.replace("https://", "")}</a>.</p></div>
   <div class="card" style="margin-top:12px"><label class="label">Appearance</label><div class="formRow"><button class="action ${state.theme !== "light" ? "selected" : ""}" onclick="setTheme('dark')">● Dark</button><button class="action ${state.theme === "light" ? "selected" : ""}" onclick="setTheme('light')">○ Light</button></div></div>
+  <details class="card installHelp" style="margin-top:12px"><summary>Install Optimus on this device</summary><p><b>Android:</b> open this site in Chrome or Samsung Internet, then use the browser menu and choose <i>Install app</i> or <i>Add to Home screen</i>.</p><p><b>iPhone or iPad:</b> open this site in Safari, tap Share, then choose <i>Add to Home Screen</i>.</p><p><b>Desktop:</b> use the install icon in a supported browser's address bar or browser menu.</p></details>
   <div class="notice" style="margin-top:12px">🔒 Each key is stored only in this browser (one slot per provider, so switching providers doesn't lose the others) and is sent only to that provider's own servers. There is no OPTIMUS server in between. Anyone using this same browser profile can see your keys, so don't use this on a shared computer. Chats, files, memory and images also live only in this browser — use Export below to back them up.</div>
   <div class="card" style="margin-top:12px"><b>Your data</b><p>${DB.conversations.length} chats · ${DB.files.length} files · ${DB.memories.length} memories · ${DB.images.length} images${storageOk ? "" : " · ⚠ browser storage unavailable (private/incognito mode?) — data won't be kept after you close this tab"}</p><div class="formRow" style="flex-wrap:wrap"><button class="action" onclick="exportData()">⇩ Export (.json)</button><button class="action" onclick="document.getElementById('imp').click()">⇧ Import</button><input type="file" id="imp" accept=".json" style="display:none" onchange="importData(this)"><button class="action danger" onclick="resetData()">⌫ Erase everything</button></div></div></div>`;
 }
@@ -874,6 +974,8 @@ function setTheme(t) {
   state.theme = t;
   localStorage.setItem("optimus_theme", t);
   document.documentElement.setAttribute("data-theme", t);
+  document.querySelector('meta[name="theme-color"]')?.setAttribute("content", t === "light" ? "#f7f7f8" : "#050608");
+  document.querySelector('meta[name="apple-mobile-web-app-status-bar-style"]')?.setAttribute("content", t === "light" ? "default" : "black-translucent");
   const tgl = document.getElementById("themeToggle"); if (tgl) tgl.textContent = t === "light" ? "◑" : "◐";
   if (document.querySelector(".settings")) settings();
 }
@@ -928,18 +1030,56 @@ function notifyErrorOnce(msg) {
 }
 window.addEventListener("error", e => notifyErrorOnce(e.error?.message || e.message || "unexpected error"));
 window.addEventListener("unhandledrejection", e => notifyErrorOnce(e.reason?.message || String(e.reason)));
-window.addEventListener("offline", () => notify("You're offline — OPTIMUS needs internet to reach the AI provider."));
-window.addEventListener("online", () => notify("Back online"));
+window.addEventListener("offline", () => { notify("You're offline — AI generation needs an internet connection."); page("offline"); });
+window.addEventListener("online", () => { notify("Back online"); if (currentPage === "offline") page(previousPage); });
+document.addEventListener("keydown", e => {
+  const drawer = document.getElementById("mobileDrawer");
+  if (drawer.classList.contains("open") && e.key === "Escape") { closeDrawer(); return; }
+  if (drawer.classList.contains("open") && e.key === "Tab") {
+    const controls = [...drawer.querySelectorAll("button:not(:disabled)")];
+    if (!controls.length) return;
+    const first = controls[0], last = controls[controls.length - 1];
+    if (e.shiftKey && document.activeElement === first) { e.preventDefault(); last.focus(); }
+    else if (!e.shiftKey && document.activeElement === last) { e.preventDefault(); first.focus(); }
+  }
+  const menu = document.getElementById("attachmentMenu");
+  if (!menu || menu.hidden) return;
+  if (e.key === "Escape") { e.preventDefault(); closeAttachmentMenu(); document.getElementById("attachMenuToggle")?.focus(); }
+  if (e.key === "ArrowDown" || e.key === "ArrowUp") {
+    const items = [...menu.querySelectorAll('[role="menuitem"]')], index = items.indexOf(document.activeElement);
+    e.preventDefault();
+    items[(index + (e.key === "ArrowDown" ? 1 : -1) + items.length) % items.length]?.focus();
+  }
+});
+document.addEventListener("pointerdown", e => {
+  const menu = document.getElementById("attachmentMenu");
+  if (menu && !menu.hidden && !e.target.closest("#attachmentMenu, #attachMenuToggle")) closeAttachmentMenu();
+});
+document.addEventListener("focusin", e => {
+  if (e.target.matches("textarea,input,select") && window.matchMedia("(max-width: 1024px)").matches) {
+    requestAnimationFrame(() => e.target.scrollIntoView({ block: "nearest", behavior: "smooth" }));
+  }
+});
+window.visualViewport?.addEventListener("resize", updateAppViewportHeight);
+window.visualViewport?.addEventListener("scroll", updateAppViewportHeight);
+window.addEventListener("resize", updateAppViewportHeight);
+window.addEventListener("popstate", () => {
+  if (document.getElementById("mobileDrawer").classList.contains("open")) closeDrawer(true);
+});
+updateAppViewportHeight();
 
 (async function start() {
   try {
     await initStorage();
     if (!storageOk) notify("Private/incognito mode detected — your data won't be saved after this tab closes.");
-    document.getElementById("modelPill").textContent = "● " + state.model;
+    updateModelPill();
     document.getElementById("modelPill").onclick = () => page("settings");
     const tgl = document.getElementById("themeToggle"); if (tgl) tgl.textContent = state.theme === "light" ? "◑" : "◐";
     applyProfile();
     page("home");
+    if ("serviceWorker" in navigator && location.protocol !== "file:") {
+      navigator.serviceWorker.register("./service-worker.js").catch(err => console.warn("Offline app shell unavailable:", err));
+    }
   } catch (err) {
     console.error("OPTIMUS failed to start:", err);
     view.innerHTML = `<div class="sectionTitle"><h2>OPTIMUS couldn't start</h2><p>Try reloading the page. If this keeps happening, your browser may be blocking local storage — try a normal (non-private) window.</p></div><div class="card danger">${esc(err?.message || String(err))}</div>`;
